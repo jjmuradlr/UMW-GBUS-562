@@ -28,6 +28,7 @@ import hashlib
 import os
 import re
 import sys
+import time
 import unicodedata
 from pathlib import Path
 
@@ -218,6 +219,36 @@ def build_message(instructions: str, passages: list[dict]) -> str:
             f"<instructions>\n{instructions}\n</instructions>")
 
 
+def draft_with_usage(instructions: str, model: str = MODEL,
+                     client: anthropic.Anthropic | None = None) -> tuple[str, int, int, float]:
+    """Like draft_discharge, using the given model, and also return usage.
+
+    Returns (text, input_tokens, output_tokens, seconds), where seconds is the
+    time spent in the Claude call (the local reference lookup is not counted).
+    """
+    if not instructions.strip():
+        raise ValueError("No instructions given.")
+    passages = retrieve(instructions)
+    client = client or anthropic.Anthropic(api_key=load_api_key())
+
+    start = time.perf_counter()
+    response = client.messages.create(
+        model=model,
+        max_tokens=4000,
+        system=SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": build_message(instructions, passages)}],
+    )
+    seconds = time.perf_counter() - start
+    if response.stop_reason == "refusal":
+        raise RuntimeError("Claude declined to draft these instructions.")
+    if response.stop_reason == "max_tokens":
+        raise RuntimeError("The draft was cut off (max_tokens reached).")
+    draft = "".join(b.text for b in response.content if b.type == "text").strip()
+    # Output guardrail, in code: runs before anyone sees the draft.
+    return (guard_draft(instructions, draft),
+            response.usage.input_tokens, response.usage.output_tokens, seconds)
+
+
 def draft_discharge(instructions: str, client: anthropic.Anthropic | None = None) -> str:
     """Return a plain-language Spanish draft of English discharge instructions.
 
@@ -225,24 +256,7 @@ def draft_discharge(instructions: str, client: anthropic.Anthropic | None = None
     "BLOCKED: needs nurse review ..." line when the output guardrail stops it. Raises
     RuntimeError or an anthropic.APIError if no draft could be made.
     """
-    if not instructions.strip():
-        raise ValueError("No instructions given.")
-    passages = retrieve(instructions)
-    client = client or anthropic.Anthropic(api_key=load_api_key())
-
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=4000,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": build_message(instructions, passages)}],
-    )
-    if response.stop_reason == "refusal":
-        raise RuntimeError("Claude declined to draft these instructions.")
-    if response.stop_reason == "max_tokens":
-        raise RuntimeError("The draft was cut off (max_tokens reached).")
-    draft = "".join(b.text for b in response.content if b.type == "text").strip()
-    # Output guardrail, in code: runs before anyone sees the draft.
-    return guard_draft(instructions, draft)
+    return draft_with_usage(instructions, MODEL, client)[0]
 
 
 def main() -> None:
