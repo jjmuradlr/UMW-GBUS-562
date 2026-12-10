@@ -32,6 +32,19 @@ Made-up reference document for the capstone discharge-instructions helper. Use t
 - tsp (teaspoon): "cucharadita"
 - Do not change units. Do not turn mL into spoons or spoons into mL.
 
+## Medication names (generic)
+
+Write generic medicine names in their Spanish form, in lowercase.
+
+- metformin: "metformina"
+- lisinopril: "lisinopril"
+- furosemide: "furosemida"
+- apixaban: "apixabán"
+- acetaminophen: "acetaminofén"
+- amoxicillin: "amoxicilina"
+- metoprolol: "metoprolol"
+- ibuprofen: "ibuprofeno"
+
 ## Body signs and measurements
 
 - HR (heart rate): "pulso" / "latidos del corazón por minuto"
