@@ -13,9 +13,14 @@ the patient. All reference material and examples are made up.
 4. Guard (in code): if the draft has a number that is not in the instructions
    (number words count, in English and Spanish), it is replaced by
    "BLOCKED: needs nurse review (numbers not in the instructions: ...)".
+5. Log: every request that returns an answer (draft, BLOCKED line, or
+   "Cannot draft:" sentence) appends one JSON line to capstone/runs/log.jsonl:
+   timestamp, model, input, output, input_tokens, output_tokens, seconds
+   (tokens and seconds are totals across every Claude call for the request).
 
 Usage (from the top of the repository):
     .venv\\Scripts\\python.exe capstone\\discharge_helper.py "Take amoxicillin 500 mg PO TID x 10 days."
+    .venv\\Scripts\\python.exe capstone\\discharge_helper.py --model claude-sonnet-5 "..."
 
 From other code:
     from discharge_helper import draft_discharge
@@ -24,12 +29,15 @@ From other code:
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import json
 import os
 import re
 import sys
 import time
 import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
 
 import anthropic
@@ -38,9 +46,10 @@ HERE = Path(__file__).resolve().parent            # .../UMW-GBUS-562/capstone
 REF_DIR = HERE / "reference"
 DB_DIR = HERE / "chroma_db"                       # Git-ignored (chroma_db/ in .gitignore)
 KEY_FILE = HERE.parent.parent / "API-Key.txt"     # folder above the repository
+LOG_FILE = HERE / "runs" / "log.jsonl"             # appended to, never rewritten
 COLLECTION = "reference"
 
-MODEL = "claude-sonnet-5"
+MODEL = "claude-haiku-5-5"                        # default, chosen in Week 7
 TOP_K = 4
 
 SYSTEM_PROMPT = """You help hospital nurses by turning a patient's English discharge instructions into a plain-language Spanish draft. A nurse will check every draft before the patient sees it.
@@ -223,8 +232,9 @@ def draft_with_usage(instructions: str, model: str = MODEL,
                      client: anthropic.Anthropic | None = None) -> tuple[str, int, int, float]:
     """Like draft_discharge, using the given model, and also return usage.
 
-    Returns (text, input_tokens, output_tokens, seconds), where seconds is the
-    time spent in the Claude call (the local reference lookup is not counted).
+    Returns (text, input_tokens, output_tokens, seconds), where tokens and
+    seconds are totals across every Claude call (the local reference lookup is
+    not counted). Each request that returns text is appended to LOG_FILE.
     """
     if not instructions.strip():
         raise ValueError("No instructions given.")
@@ -239,36 +249,64 @@ def draft_with_usage(instructions: str, model: str = MODEL,
         messages=[{"role": "user", "content": build_message(instructions, passages)}],
     )
     seconds = time.perf_counter() - start
+    # Totals for this request (one Claude call today; add any further calls here).
+    input_tokens = response.usage.input_tokens
+    output_tokens = response.usage.output_tokens
     if response.stop_reason == "refusal":
         raise RuntimeError("Claude declined to draft these instructions.")
     if response.stop_reason == "max_tokens":
         raise RuntimeError("The draft was cut off (max_tokens reached).")
     draft = "".join(b.text for b in response.content if b.type == "text").strip()
     # Output guardrail, in code: runs before anyone sees the draft.
-    return (guard_draft(instructions, draft),
-            response.usage.input_tokens, response.usage.output_tokens, seconds)
+    output = guard_draft(instructions, draft)
+    log_run(model, instructions, output, input_tokens, output_tokens, seconds)
+    return output, input_tokens, output_tokens, seconds
 
 
-def draft_discharge(instructions: str, client: anthropic.Anthropic | None = None) -> str:
+def log_run(model: str, instructions: str, output: str,
+            input_tokens: int, output_tokens: int, seconds: float) -> None:
+    """Append one JSON line for this request to LOG_FILE (append only)."""
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "model": model,
+        "input": instructions,
+        "output": output,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "seconds": round(seconds, 3),
+    }
+    with LOG_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def draft_discharge(instructions: str, client: anthropic.Anthropic | None = None,
+                    model: str = MODEL) -> str:
     """Return a plain-language Spanish draft of English discharge instructions.
 
     Returns Claude's "Cannot draft: ..." sentence when it declines, and a
     "BLOCKED: needs nurse review ..." line when the output guardrail stops it. Raises
     RuntimeError or an anthropic.APIError if no draft could be made.
     """
-    return draft_with_usage(instructions, MODEL, client)[0]
+    return draft_with_usage(instructions, model, client)[0]
 
 
 def main() -> None:
-    if len(sys.argv) != 2 or not sys.argv[1].strip():
-        sys.exit('Usage: python capstone/discharge_helper.py "<instructions text>"')
+    parser = argparse.ArgumentParser(
+        description="Draft plain-language Spanish discharge instructions.")
+    parser.add_argument("instructions", help="the English discharge instructions")
+    parser.add_argument("--model", default=MODEL,
+                        help=f"Claude model to use (default {MODEL})")
+    args = parser.parse_args()
+    if not args.instructions.strip():
+        parser.error("no instructions given")
     sys.stdout.reconfigure(encoding="utf-8")  # Spanish accents survive redirection to a file
     try:
-        print(draft_discharge(sys.argv[1]))
+        print(draft_discharge(args.instructions, model=args.model))
     except anthropic.AuthenticationError:
         sys.exit("Authentication failed: check your API key.")
     except anthropic.NotFoundError:
-        sys.exit(f"Model '{MODEL}' was not found for this API key.")
+        sys.exit(f"Model '{args.model}' was not found for this API key.")
     except anthropic.RateLimitError:
         sys.exit("Rate limited by the API; try again shortly.")
     except anthropic.APIStatusError as e:
