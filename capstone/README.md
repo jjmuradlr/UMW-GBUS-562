@@ -30,6 +30,12 @@ The first run builds the reference database in `capstone/chroma_db/`. This takes
 .venv\Scripts\python.exe capstone\discharge_helper.py --model claude-sonnet-5 "Take acetaminophen 650 mg every 6 hours as needed for pain."
 ```
 
+5. To demo it in a browser instead, start the web page (it opens at http://localhost:8501; press Ctrl+C in the terminal to stop it):
+```
+.venv\Scripts\python.exe -m streamlit run capstone\app.py
+```
+The page sends every request through the same tool, so drafts, guardrail, and the run log work exactly as on the command line. It shows the 10 most recent runs from the log.
+
 On macOS or Linux, use `python3.13 -m venv .venv` and `.venv/bin/python` in place of `.venv\Scripts\python.exe`.
 
 Every request is added to `capstone/runs/log.jsonl`.
