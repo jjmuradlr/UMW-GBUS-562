@@ -6,7 +6,7 @@ When Spanish-speaking patients leave the hospital, nurses often hand them discha
 This tool is for the discharging nurse. The nurse enters the patient's English discharge instructions, and the tool returns a plain-language Spanish draft, written at about a 6th-grade reading level, for the nurse to check before giving it to the patient. It retrieves approved Spanish medical terms and patient-education phrasing from the hospital's own reference documents (RAG with a Chroma vector database), and a carefully designed system prompt keeps every dose, frequency, and duration exactly as written. It refuses to make medical decisions or invent instructions. An output guardrail in code compares every number in the draft with the original instructions and blocks any draft containing a number the care team never wrote. The tool only drafts: a nurse checks every result. All data in this project is made up.
 
 ## Demo
-Demo video (3-5 minutes): [ADD YOUR VIDEO LINK HERE]
+Demo video (3-5 minutes): [Watch the demo on YouTube](https://youtu.be/o5e6IS0xOTg)
 
 ![How the Spanish discharge-instructions helper works](diagram.png)
 
